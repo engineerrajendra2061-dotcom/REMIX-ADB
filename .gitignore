@@ -1,0 +1,37 @@
+# Dependencies
+**/node_modules/
+
+# Build & Release Outputs
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+!desktop/build/
+
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/.idea/
+android/local.properties
+
+# Packaged Installers (attach to GitHub Releases instead)
+*.exe
+*.deb
+*.apk
+*.aab
+*.blockmap
+
+# Databases, Secrets & Signing Keys
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.jks
+*.keystore
+*.env
+.env.*
+
+# Logs & OS Files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

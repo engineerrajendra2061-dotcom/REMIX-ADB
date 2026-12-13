@@ -1,0 +1,13 @@
+{
+  "name": "adb-video-player-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "desktop"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=adb-video-player",
+    "build": "npm run build --workspace=adb-video-player",
+    "lint": "npm run lint --workspace=adb-video-player"
+  }
+}

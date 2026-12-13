@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build & Release Outputs
+dist/
+dist-electron/
+release/
+
+# Keep app icons in build/
+!build/
+
+# Packaged Installers
+*.exe
+*.deb
+*.blockmap
+
+# Local Databases & Logs
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

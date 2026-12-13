@@ -1,0 +1,124 @@
+{
+  "name": "adb-video-player",
+  "version": "1.0.0",
+  "description": "ADB Video Player – Ultimate Professional Edition. High-performance Windows desktop media player with unlimited nested playlists, FFmpeg media pipeline, SQLite library, and gaming-grade dark UI.",
+  "author": {
+    "name": "ADB Software",
+    "email": "support@adbplayer.local"
+  },
+  "homepage": "https://github.com/adb-software/adb-video-player",
+  "license": "MIT",
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "dev:vite": "vite --host 0.0.0.0 --port 3000",
+    "build:vite": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "vite build",
+    "lint": "tsc --noEmit",
+    "test": "tsc --noEmit",
+    "test:desktop": "tsc --noEmit && tsc -p tsconfig.electron.json && node --test tests/core.test.mjs",
+    "dist:win": "node scripts/ensure-icons.mjs && npm run build:vite && npm run build:electron && electron-builder --win",
+    "dist:deb": "node scripts/build-deb.mjs",
+    "dist:web": "node scripts/build-web.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  },
+  "build": {
+    "appId": "com.adb.videoplayer.ultimate",
+    "productName": "ADB Video Player",
+    "copyright": "Copyright © 2026 ADB Software",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**/*",
+      "node_modules/ffprobe-static/**/*",
+      "node_modules/sql.js/dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "category": "AudioVideo",
+      "icon": "build/icon.png",
+      "executableName": "adb-video-player",
+      "maintainer": "ADB Software <support@adbplayer.local>",
+      "synopsis": "Ultimate Desktop Video Player",
+      "description": "ADB Video Player – Ultimate Professional Edition. High-performance desktop media player with unlimited nested playlists, FFmpeg streaming, 10-band equalizer, Smart Vision analysis, and SQLite library.",
+      "desktop": {
+        "entry": {
+          "Name": "ADB Video Player",
+          "Comment": "Ultimate Desktop Video Player",
+          "Categories": "AudioVideo;Video;Player;",
+          "MimeType": "video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/x-ms-wmv;video/x-flv;"
+        }
+      }
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "forceCodeSigning": false,
+      "signAndEditExecutable": false
+    },
+    "fileAssociations": [
+      {
+        "ext": ["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm"],
+        "name": "ADB Video Media",
+        "role": "Viewer"
+      }
+    ],
+    "nsis": {
+      "artifactName": "ADB-Video-Player-Setup.exe",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ADB Video Player",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "ADB-Video-Player-Portable.exe"
+    }
+  }
+}

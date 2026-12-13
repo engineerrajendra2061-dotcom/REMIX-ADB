@@ -1,0 +1,58 @@
+name: Deploy Web Edition (GitHub Pages)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages-gh-branch
+  cancel-in-progress: false
+
+jobs:
+  publish-gh-pages:
+    name: Build & Publish Web Edition (gh-pages)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies & build Vite web app
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run build:vite
+
+      - name: Bundle Study Playlist Studio & publish to gh-pages branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -d web ]; then
+            mkdir -p desktop/dist/study-studio
+            cp -R web/. desktop/dist/study-studio/
+          fi
+          touch desktop/dist/.nojekyll
+
+          SHORT_SHA="$(printf '%s' "${SHA}" | cut -c1-7)"
+          cd desktop/dist
+          rm -rf .git
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy Web Edition from ${SHORT_SHA}"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git push --force origin gh-pages

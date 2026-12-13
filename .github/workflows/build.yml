@@ -1,0 +1,350 @@
+name: Build & Publish ADB Video Player Releases
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (leave empty to update "latest")'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-release:
+    name: Prepare GitHub Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: resolve
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          elif [ "${REF_TYPE}" = "tag" ]; then
+            TAG="${REF_NAME}"
+          else
+            TAG="latest"
+          fi
+          # Allow only safe release tag characters
+          if [[ ! "${TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid release tag: ${TAG}" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Create or update GitHub Release and upload auto-installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${TAG}" = "latest" ]; then
+            TITLE="ADB Video Player — Latest Automated Release"
+            BASE_URL="https://github.com/${REPO}/releases/latest/download"
+          else
+            TITLE="ADB Video Player ${TAG}"
+            BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+          fi
+
+          cat > /tmp/release-notes.tpl <<'EOF'
+          Automated multi-platform build for **Windows (.exe)**, **Ubuntu/Debian (.deb)**, **Android (.apk)**, and **Web (.zip)** from commit `__SHA_SHORT__`.
+
+          ### Direct Package Downloads
+          | Platform | Package | Download |
+          | --- | --- | --- |
+          | Windows (Installer) | `ADB-Video-Player-Setup.exe` | [Download Setup .exe](__BASE_URL__/ADB-Video-Player-Setup.exe) |
+          | Windows (Portable) | `ADB-Video-Player-Portable.exe` | [Download Portable .exe](__BASE_URL__/ADB-Video-Player-Portable.exe) |
+          | Ubuntu / Debian | `ADB-Video-Player-amd64.deb` | [Download .deb](__BASE_URL__/ADB-Video-Player-amd64.deb) |
+          | Android (9+) | `ADB-Video-Player-Android.apk` | [Download .apk](__BASE_URL__/ADB-Video-Player-Android.apk) |
+          | Web (Offline Bundle) | `ADB-Video-Player-Web.zip` | [Download Web .zip](__BASE_URL__/ADB-Video-Player-Web.zip) |
+
+          ### One-Command Automatic Install
+          **Ubuntu / Debian (`.deb`):**
+          ```bash
+          curl -fsSL __BASE_URL__/install.sh | bash -s -- --repo __REPO__
+          ```
+
+          **Windows PowerShell (`.exe`):**
+          ```powershell
+          irm __BASE_URL__/install.ps1 | iex
+          ```
+
+          **Android via USB/ADB (`.apk`):**
+          ```bash
+          curl -fsSL __BASE_URL__/install.sh | bash -s -- --apk --repo __REPO__
+          ```
+
+          **Offline Web App (`.zip`):**
+          ```bash
+          curl -fsSL __BASE_URL__/install.sh | bash -s -- --web --repo __REPO__
+          ```
+          EOF
+
+          SHORT_SHA="$(printf '%s' "${SHA}" | cut -c1-7)"
+          BASE_URL="${BASE_URL}" SHA_SHORT="${SHORT_SHA}" node -e '
+            const fs = require("node:fs");
+            const tpl = fs.readFileSync("/tmp/release-notes.tpl", "utf8");
+            const out = tpl
+              .replaceAll("__BASE_URL__", process.env.BASE_URL)
+              .replaceAll("__REPO__", process.env.REPO)
+              .replaceAll("__SHA_SHORT__", process.env.SHA_SHORT);
+            fs.writeFileSync("/tmp/release-notes.md", out, "utf8");
+          '
+
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" \
+              --repo "${REPO}" \
+              --title "${TITLE}" \
+              --notes-file /tmp/release-notes.md \
+              --latest
+          else
+            gh release create "${TAG}" \
+              --repo "${REPO}" \
+              --target "${SHA}" \
+              --title "${TITLE}" \
+              --notes-file /tmp/release-notes.md \
+              --latest
+          fi
+
+          # Attach installer scripts directly to the release
+          for script_file in scripts/install.sh scripts/install.ps1; do
+            if [ -f "${script_file}" ]; then
+              for i in 1 2 3; do
+                if gh release upload "${TAG}" "${script_file}" --repo "${REPO}" --clobber; then
+                  break
+                fi
+                sleep $((3 * i))
+              done
+            fi
+          done
+
+  build-windows:
+    name: Build Windows (.exe)
+    needs: prepare-release
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install desktop & Electron build dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item -Force -ErrorAction SilentlyContinue ../package.json, ../package-lock.json
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm install --save --save-exact --no-audit --no-fund ffmpeg-static@5.3.0 ffprobe-static@3.1.0 sql.js@1.13.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm install --save-dev --save-exact --no-audit --no-fund electron@36.2.1 electron-builder@26.0.12 @types/sql.js@1.4.9
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile Electron & run desktop tests
+        run: npm run test:desktop
+
+      - name: Build Windows Setup & Portable EXEs
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:win
+
+      - name: Publish Windows EXEs to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setupExe = "release/ADB-Video-Player-Setup.exe"
+          $portableExe = "release/ADB-Video-Player-Portable.exe"
+          if (-not (Test-Path $setupExe)) { throw "Missing $setupExe" }
+          if (-not (Test-Path $portableExe)) { throw "Missing $portableExe" }
+
+          for ($i = 1; $i -le 3; $i++) {
+            gh release upload $env:TAG $setupExe $portableExe --repo $env:REPO --clobber
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($i -eq 3) { throw "Failed to upload Windows EXEs after 3 attempts" }
+            Start-Sleep -Seconds (5 * $i)
+          }
+
+  build-ubuntu-deb:
+    name: Build Ubuntu / Debian (.deb)
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install desktop & Electron build dependencies
+        run: |
+          set -euo pipefail
+          rm -f ../package.json ../package-lock.json
+          npm install --no-audit --no-fund
+          npm install --save --save-exact --no-audit --no-fund ffmpeg-static@5.3.0 ffprobe-static@3.1.0 sql.js@1.13.0
+          npm install --save-dev --save-exact --no-audit --no-fund electron@36.2.1 electron-builder@26.0.12 @types/sql.js@1.4.9
+
+      - name: Compile Electron & run desktop tests
+        run: npm run test:desktop
+
+      - name: Build & verify Ubuntu .deb package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          npm run dist:deb
+          DEB_SRC="$(ls -1 release/ADB-Video-Player-*-amd64.deb | head -n 1)"
+          if [ -z "${DEB_SRC}" ] || [ ! -f "${DEB_SRC}" ]; then
+            echo "Built .deb package not found in desktop/release" >&2
+            exit 1
+          fi
+          cp -f "${DEB_SRC}" release/ADB-Video-Player-amd64.deb
+          dpkg-deb --info release/ADB-Video-Player-amd64.deb
+
+      - name: Publish Ubuntu .deb to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            if gh release upload "${TAG}" release/ADB-Video-Player-amd64.deb --repo "${REPO}" --clobber; then
+              exit 0
+            fi
+            sleep $((5 * i))
+          done
+          echo "Failed to upload Ubuntu .deb after 3 attempts" >&2
+          exit 1
+
+  build-android:
+    name: Build Android (.apk)
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run Android unit tests & build APK
+        run: |
+          set -euo pipefail
+          ./gradlew testDebugUnitTest assembleDebug
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "${APK_SRC}" ]; then
+            echo "Built APK not found at ${APK_SRC}" >&2
+            exit 1
+          fi
+          cp -f "${APK_SRC}" app/build/outputs/apk/debug/ADB-Video-Player-Android.apk
+          unzip -tq app/build/outputs/apk/debug/ADB-Video-Player-Android.apk
+
+      - name: Publish Android APK to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            if gh release upload "${TAG}" app/build/outputs/apk/debug/ADB-Video-Player-Android.apk --repo "${REPO}" --clobber; then
+              exit 0
+            fi
+            sleep $((5 * i))
+          done
+          echo "Failed to upload Android APK after 3 attempts" >&2
+          exit 1
+
+  build-web:
+    name: Build Web Edition (.zip)
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web build dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Test ZIP packager & build Web Edition bundle
+        run: |
+          set -euo pipefail
+          node --test scripts/zipArchive.test.mjs
+          npm run dist:web
+          unzip -tq release/ADB-Video-Player-Web.zip
+
+      - name: Publish Web ZIP to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            if gh release upload "${TAG}" release/ADB-Video-Player-Web.zip --repo "${REPO}" --clobber; then
+              exit 0
+            fi
+            sleep $((5 * i))
+          done
+          echo "Failed to upload Web ZIP after 3 attempts" >&2
+          exit 1
