@@ -228,6 +228,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           set -euo pipefail
+          node --test scripts/debConfig.test.mjs
           npm run dist:deb
           DEB_SRC="$(ls -1 release/ADB-Video-Player-*-amd64.deb | head -n 1)"
           if [ -z "${DEB_SRC}" ] || [ ! -f "${DEB_SRC}" ]; then
@@ -236,6 +237,7 @@ jobs:
           fi
           cp -f "${DEB_SRC}" release/ADB-Video-Player-amd64.deb
           dpkg-deb --info release/ADB-Video-Player-amd64.deb
+          dpkg-deb --contents release/ADB-Video-Player-amd64.deb | grep -E 'launch\.sh|chrome-sandbox|usr/bin/adb-video-player|adb-video-player\.desktop'
 
       - name: Publish Ubuntu .deb to GitHub Release
         shell: bash

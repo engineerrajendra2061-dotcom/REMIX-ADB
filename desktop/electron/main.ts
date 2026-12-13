@@ -23,14 +23,20 @@ import { parseSubtitleContent } from '../src/utils/subtitles';
 const USER_DATA_DIR = app.getPath('userData');
 const HW_FLAG_PATH = path.join(USER_DATA_DIR, 'hwaccel.json');
 
-// Apply hardware acceleration setting before Electron app becomes ready
+// Apply hardware acceleration & Linux stability switches before Electron app becomes ready
+if (process.platform === 'linux') {
+  // Prevent /dev/shm exhaustion crashes on Linux systems with small shared memory
+  app.commandLine.appendSwitch('disable-dev-shm-usage');
+}
+
 try {
   if (fs.existsSync(HW_FLAG_PATH)) {
     const raw = JSON.parse(fs.readFileSync(HW_FLAG_PATH, 'utf8'));
     if (raw && raw.hardwareAcceleration === false) {
       app.disableHardwareAcceleration();
     }
-  } else {
+  } else if (process.platform !== 'linux') {
+    // Avoid forcing GPU rasterization on Linux where Mesa/NVIDIA/VM drivers may crash on startup
     app.commandLine.appendSwitch('enable-gpu-rasterization');
     if (process.platform === 'win32') {
       app.commandLine.appendSwitch('enable-zero-copy');
@@ -104,8 +110,9 @@ if (!gotSingleLock && !process.argv.some((a) => a.startsWith('--remote-debugging
 } else {
   app.on('second-instance', (_ev, commandLine) => {
     const files = collectMediaArgs(commandLine.slice(1));
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
       for (const f of files) {
         mainWindow.webContents.send('window:openExternalFile', f);
@@ -439,8 +446,29 @@ async function createMainWindow(): Promise<void> {
     return { action: 'deny' };
   });
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+  let windowShown = false;
+  const showWindowSafely = () => {
+    if (windowShown || !mainWindow || mainWindow.isDestroyed()) return;
+    windowShown = true;
+    mainWindow.show();
+    mainWindow.focus();
+  };
+
+  mainWindow.once('ready-to-show', showWindowSafely);
+  mainWindow.webContents.once('did-finish-load', showWindowSafely);
+  mainWindow.webContents.on('did-fail-load', (_ev, errorCode, errorDesc) => {
+    console.error(`[ADB Video Player] Renderer failed to load (${errorCode}): ${errorDesc}`);
+    showWindowSafely();
+  });
+  mainWindow.webContents.on('render-process-gone', (_ev, details) => {
+    console.error('[ADB Video Player] Renderer process exited unexpectedly:', details);
+  });
+
+  // Safety fallback for Linux GNOME/Wayland/XWayland where frameless ready-to-show can be delayed
+  const showFallbackTimer = setTimeout(showWindowSafely, 1500);
+  mainWindow.once('closed', () => {
+    clearTimeout(showFallbackTimer);
+    mainWindow = null;
   });
 
   mainWindow.on('maximize', () => mainWindow?.webContents.send('window:maximizedChanged', true));
@@ -1407,53 +1435,70 @@ function verifyAllMediaFilesExist(): number {
 }
 
 app.whenReady().then(async () => {
-  thumbnailsDir = path.join(USER_DATA_DIR, 'thumbnails');
-  fs.mkdirSync(thumbnailsDir, { recursive: true });
-
-  db = new AdbDatabase(USER_DATA_DIR);
-  await db.init();
-
-  mediaServer = new LocalMediaServer(thumbnailsDir, () => {
-    const s = db.getSettings();
-    return { hwAccel: s.hardware.hardwareAcceleration, threads: s.hardware.ffmpegThreads };
-  });
-  await mediaServer.start();
-
-  // Ensure embedded YouTube / video players receive a valid non-YouTube HTTPS app Referer
-  // (preventing YouTube Error 152-4 from self-referer spoofing & Error 153 from file://)
   try {
-    session.defaultSession.webRequest.onBeforeSendHeaders(
-      { urls: ['http://*/*', 'https://*/*'] },
-      (details, callback) => {
-        const nextHeaders = rewriteEmbedRequestHeaders(details.url, details.requestHeaders, details.resourceType);
-        callback({ requestHeaders: nextHeaders });
-      }
-    );
-  } catch {
-    // Ignore header hook failure
-  }
+    thumbnailsDir = path.join(USER_DATA_DIR, 'thumbnails');
+    fs.mkdirSync(thumbnailsDir, { recursive: true });
 
-  registerIpcHandlers();
-  await createMainWindow();
+    db = new AdbDatabase(USER_DATA_DIR);
+    await db.init();
 
-  // Background startup verification & auto-scan
-  setTimeout(async () => {
+    mediaServer = new LocalMediaServer(thumbnailsDir, () => {
+      const s = db.getSettings();
+      return { hwAccel: s.hardware.hardwareAcceleration, threads: s.hardware.ffmpegThreads };
+    });
+    await mediaServer.start();
+
+    // Ensure embedded YouTube / video players receive a valid non-YouTube HTTPS app Referer
+    // (preventing YouTube Error 152-4 from self-referer spoofing & Error 153 from file://)
     try {
-      verifyAllMediaFilesExist();
-      const settings = db.getSettings();
-      if (settings.library.autoScanOnStartup) {
-        const folders = db.listLibraryFolders().filter((f) => f.autoScan && fs.existsSync(f.folderPath));
-        const exts = getSupportedExts();
-        for (const f of folders) {
-          const files = await walkFolderForVideos(f.folderPath, exts);
-          await ingestVideoFiles(files, settings.hardware.autoGenerateThumbnails);
-          db.markLibraryFolderScanned(f.folderPath);
+      session.defaultSession.webRequest.onBeforeSendHeaders(
+        { urls: ['http://*/*', 'https://*/*'] },
+        (details, callback) => {
+          const nextHeaders = rewriteEmbedRequestHeaders(details.url, details.requestHeaders, details.resourceType);
+          callback({ requestHeaders: nextHeaders });
         }
-      }
+      );
     } catch {
-      // Ignore startup background scan error
+      // Ignore header hook failure
     }
-  }, 1500);
+
+    registerIpcHandlers();
+    await createMainWindow();
+
+    // Background startup verification & auto-scan
+    setTimeout(async () => {
+      try {
+        verifyAllMediaFilesExist();
+        const settings = db.getSettings();
+        if (settings.library.autoScanOnStartup) {
+          const folders = db.listLibraryFolders().filter((f) => f.autoScan && fs.existsSync(f.folderPath));
+          const exts = getSupportedExts();
+          for (const f of folders) {
+            const files = await walkFolderForVideos(f.folderPath, exts);
+            await ingestVideoFiles(files, settings.hardware.autoGenerateThumbnails);
+            db.markLibraryFolderScanned(f.folderPath);
+          }
+        }
+      } catch {
+        // Ignore startup background scan error
+      }
+    }, 1500);
+  } catch (err) {
+    const message = err instanceof Error ? `${err.message}\n\n${err.stack || ''}` : String(err);
+    console.error('[ADB Video Player] Fatal startup error:', message);
+    try {
+      fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+      fs.writeFileSync(path.join(USER_DATA_DIR, 'startup-error.log'), `[${new Date().toISOString()}]\n${message}\n`, 'utf8');
+    } catch {
+      // Ignore log write failure
+    }
+    try {
+      dialog.showErrorBox('ADB Video Player — Startup Error', err instanceof Error ? err.message : String(err));
+    } catch {
+      // Ignore headless dialog failure
+    }
+    app.exit(1);
+  }
 });
 
 app.on('before-quit', () => {

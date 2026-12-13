@@ -5,6 +5,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDebBuffer, createTarGzBuffer, inspectTarGzEntries, parseDebMembers } from './debArchive.mjs';
+import {
+  buildAppArmorProfile,
+  buildControlFile,
+  buildDesktopEntry,
+  buildLinuxLauncherScript,
+  buildPostInstScript,
+  buildPostRmScript
+} from './debConfig.mjs';
 import { ensureIcons } from './ensure-icons.mjs';
 
 const require = createRequire(import.meta.url);
@@ -12,7 +20,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RELEASE_DIR = path.join(ROOT_DIR, 'release');
 const LINUX_UNPACKED = path.join(RELEASE_DIR, 'linux-unpacked');
-const TEMPLATES_DIR = path.join(path.dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'linux');
 const ELECTRON_BUILDER_CLI = path.join(path.dirname(require.resolve('electron-builder/package.json')), 'cli.js');
 
 function runNode(scriptPath, args = [], extraEnv = {}) {
@@ -41,16 +48,6 @@ function isElfBinary(filePath) {
   } catch {
     return false;
   }
-}
-
-function renderTemplate(tplName, vars) {
-  const raw = fs.readFileSync(path.join(TEMPLATES_DIR, tplName), 'utf8');
-  return raw
-    .replace(/\r\n/g, '\n')
-    .replace(/\$\{([a-zA-Z0-9_]+)\}/g, (_m, key) => {
-      if (!(key in vars)) throw new Error(`Missing template variable: ${key}`);
-      return vars[key];
-    });
 }
 
 function ensureLinuxFfmpeg() {
@@ -85,11 +82,12 @@ function pruneNonLinuxBinaries() {
   }
 }
 
-function collectUnpackedEntries(baseDir, targetRootTarPath, executableName) {
+function collectUnpackedEntries(baseDir, installDirName, executableName) {
   const dirs = new Set([
     './opt',
-    `./opt/${targetRootTarPath}`,
+    `./opt/${installDirName}`,
     './usr',
+    './usr/bin',
     './usr/share',
     './usr/share/applications',
     './usr/share/icons',
@@ -98,14 +96,14 @@ function collectUnpackedEntries(baseDir, targetRootTarPath, executableName) {
     './usr/share/icons/hicolor/512x512/apps'
   ]);
   const files = [];
-  const execNames = new Set([executableName, 'chrome-sandbox', 'chrome_crashpad_handler', 'ffmpeg', 'ffprobe']);
+  const execNames = new Set([executableName, 'launch.sh', 'chrome_crashpad_handler', 'ffmpeg', 'ffprobe']);
 
   function walk(dir, rel) {
     const items = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const item of items) {
       const fullPath = path.join(dir, item.name);
       const nextRel = rel ? `${rel}/${item.name}` : item.name;
-      const tarPath = `./opt/${targetRootTarPath}/${nextRel}`;
+      const tarPath = `./opt/${installDirName}/${nextRel}`;
       if (item.isDirectory()) {
         dirs.add(tarPath);
         walk(fullPath, nextRel);
@@ -114,6 +112,11 @@ function collectUnpackedEntries(baseDir, targetRootTarPath, executableName) {
         files.push({ path: tarPath, type: 'symlink', mode: 0o777, linkname: target });
       } else if (item.isFile()) {
         const content = fs.readFileSync(fullPath);
+        if (item.name === 'chrome-sandbox') {
+          // Package chrome-sandbox with SUID root (4755) right in data.tar.gz
+          files.push({ path: tarPath, type: 'file', mode: 0o4755, content });
+          continue;
+        }
         const elf = content.length >= 4 && content[0] === 0x7f && content[1] === 0x45 && content[2] === 0x4c && content[3] === 0x46;
         const isExec = elf || execNames.has(item.name) || item.name.endsWith('.so') || /\.so\.\d+/.test(item.name) || item.name.endsWith('.sh');
         files.push({ path: tarPath, type: 'file', mode: isExec ? 0o755 : 0o644, content });
@@ -132,6 +135,8 @@ function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
   const productName = pkg.build?.productName || 'ADB Video Player';
   const executableName = pkg.build?.linux?.executableName || 'adb-video-player';
+  // Use clean space-free directory /opt/adb-video-player so AppArmor, .desktop, and shell launchers never break on spaces
+  const installDirName = executableName;
   const version = pkg.version || '1.0.0';
   const pkgName = pkg.name || 'adb-video-player';
   const homepage = pkg.homepage || 'https://github.com/adb-software/adb-video-player';
@@ -164,16 +169,23 @@ function main() {
     throw new Error(`Expected Linux ELF executable at ${exeFullPath}`);
   }
 
-  const vars = {
-    executable: executableName,
-    sanitizedProductName: productName
-  };
-
-  // Embed Ubuntu 24+ AppArmor profile inside resources/apparmor-profile as postinst expects
-  const apparmorProfile = renderTemplate('apparmor-profile.tpl', vars);
+  // Embed Ubuntu 24+ / Zorin 18+ AppArmor profile targeting space-free /opt/<executable>/<executable>
+  const apparmorProfile = buildAppArmorProfile({ executableName });
   fs.writeFileSync(path.join(LINUX_UNPACKED, 'resources', 'apparmor-profile'), apparmorProfile, 'utf8');
 
-  const dataEntries = collectUnpackedEntries(LINUX_UNPACKED, productName, executableName);
+  // Embed smart Linux launcher wrapper (/opt/<executable>/launch.sh)
+  const launcherScript = buildLinuxLauncherScript({ executableName });
+  fs.writeFileSync(path.join(LINUX_UNPACKED, 'launch.sh'), launcherScript, { encoding: 'utf8', mode: 0o755 });
+
+  const dataEntries = collectUnpackedEntries(LINUX_UNPACKED, installDirName, executableName);
+
+  // Add /usr/bin/<executable> symlink pointing to /opt/<executable>/launch.sh
+  dataEntries.push({
+    path: `./usr/bin/${executableName}`,
+    type: 'symlink',
+    mode: 0o777,
+    linkname: `/opt/${installDirName}/launch.sh`
+  });
 
   // Add PNG application icon (512x512 verified)
   const iconContent = fs.readFileSync(path.join(ROOT_DIR, 'build', 'icon.png'));
@@ -184,20 +196,8 @@ function main() {
     content: iconContent
   });
 
-  // Add FreeDesktop .desktop entry
-  const desktopFile = [
-    '[Desktop Entry]',
-    `Name=${productName}`,
-    `Comment=${synopsis}`,
-    `Exec="/opt/${productName}/${executableName}" %U`,
-    'Terminal=false',
-    'Type=Application',
-    `Icon=${executableName}`,
-    `StartupWMClass=${productName}`,
-    'Categories=AudioVideo;Video;Player;',
-    'MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/x-ms-wmv;video/x-flv;',
-    ''
-  ].join('\n');
+  // Add FreeDesktop .desktop entry pointing to /usr/bin/<executable>
+  const desktopFile = buildDesktopEntry({ productName, executableName, synopsis });
   dataEntries.push({
     path: `./usr/share/applications/${executableName}.desktop`,
     type: 'file',
@@ -217,30 +217,18 @@ function main() {
   }
   const installedSizeKiB = Math.max(1, Math.ceil(totalBytes / 1024));
 
-  const controlText = [
-    `Package: ${pkgName}`,
-    `Version: ${version}`,
-    'Architecture: amd64',
-    `Maintainer: ${maintainer}`,
-    `Installed-Size: ${installedSizeKiB}`,
-    'Depends: libgtk-3-0 | libgtk-3-0t64, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0 | libatspi2.0-0t64, libuuid1, libsecret-1-0',
-    'Recommends: libappindicator3-1',
-    'Section: video',
-    'Priority: optional',
-    `Homepage: ${homepage}`,
-    `Description: ${synopsis}`,
-    ` ${description.replace(/\r?\n/g, ' ')}`,
-    ''
-  ].join('\n');
+  const controlText = buildControlFile({
+    pkgName,
+    version,
+    maintainer,
+    installedSizeKiB,
+    homepage,
+    synopsis,
+    description
+  });
 
-  const postinst = renderTemplate('after-install.tpl', {
-    executable: executableName.replace(/'/g, "'\\''"),
-    sanitizedProductName: productName.replace(/'/g, "'\\''")
-  });
-  const postrm = renderTemplate('after-remove.tpl', {
-    executable: executableName.replace(/'/g, "'\\''"),
-    sanitizedProductName: productName.replace(/'/g, "'\\''")
-  });
+  const postinst = buildPostInstScript({ executableName, legacyProductName: productName });
+  const postrm = buildPostRmScript({ executableName });
 
   console.log('[deb] Compressing control.tar.gz & data.tar.gz...');
   const controlTarGz = createTarGzBuffer([
@@ -263,10 +251,14 @@ function main() {
   }
   const ctlEntries = inspectTarGzEntries(members['control.tar.gz']);
   const datEntries = inspectTarGzEntries(members['data.tar.gz']);
-  const hasBin = datEntries.some((e) => e.path === `./opt/${productName}/${executableName}` && e.mode === 0o755);
+  const hasBin = datEntries.some((e) => e.path === `./opt/${installDirName}/${executableName}` && e.mode === 0o755);
+  const hasLauncher = datEntries.some((e) => e.path === `./opt/${installDirName}/launch.sh` && e.mode === 0o755);
+  const hasSandbox = datEntries.some((e) => e.path === `./opt/${installDirName}/chrome-sandbox` && e.mode === 0o4755);
+  const hasUsrBin = datEntries.some((e) => e.path === `./usr/bin/${executableName}` && e.typeflag === '2');
+  const hasDesktop = datEntries.some((e) => e.path === `./usr/share/applications/${executableName}.desktop`);
   const hasFfmpeg = datEntries.some((e) => e.path.endsWith('/ffmpeg-static/ffmpeg') && e.mode === 0o755);
   const hasFfprobe = datEntries.some((e) => e.path.endsWith('/ffprobe-static/bin/linux/x64/ffprobe') && e.mode === 0o755);
-  if (!ctlEntries.some((e) => e.path === './control') || !hasBin || !hasFfmpeg || !hasFfprobe) {
+  if (!ctlEntries.some((e) => e.path === './control') || !hasBin || !hasLauncher || !hasSandbox || !hasUsrBin || !hasDesktop || !hasFfmpeg || !hasFfprobe) {
     throw new Error('Built .deb failed internal content verification');
   }
 
