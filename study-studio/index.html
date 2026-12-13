@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyStage — Study Session Playlists &amp; Favorite Place Video Player</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#mainContent">Skip to main workspace</a>
+
+  <div id="fileProtocolBanner" class="protocol-banner hidden" role="status">
+    <span>
+      Running over <code>file://</code>. Some embedded video players (like YouTube or Twitch) require an HTTP origin.
+      Run <code>start.bat</code> or <code>serve.ps1</code> to launch on <code>http://localhost:4173</code>.
+    </span>
+    <button type="button" id="dismissProtocolBannerBtn" class="btn btn-ghost btn-sm" aria-label="Dismiss local server notice">Dismiss</button>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" id="toggleSidebarBtn" class="icon-btn" aria-label="Toggle playlists and favorite places sidebar" aria-expanded="true" aria-controls="sidebar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <line x1="9" y1="4" x2="9" y2="20" />
+        </svg>
+      </button>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+            <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" opacity="0.22" />
+            <polygon points="6 4 20 12 6 20 6 4" />
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>StudyStage</h1>
+          <span class="brand-sub">Study Playlists &amp; Favorite Place Player</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-center" aria-live="polite">
+      <span id="headerPlaylistTitle" class="header-playlist-chip">Deep Focus — Algorithms</span>
+      <span id="headerProgressText" class="header-progress-text">0 / 0 sessions</span>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="todayStatsPill" class="stats-pill" title="Completed study sessions and focused minutes">
+        <span class="stats-dot" aria-hidden="true"></span>
+        <span id="todayStatsLabel">0 sessions • 0m focused</span>
+      </div>
+      <button type="button" id="companionToggleBtn" class="btn btn-secondary btn-sm" aria-pressed="false" title="Show pinned Favorite Place in a companion mini-player">
+        Companion Place
+      </button>
+      <button type="button" id="theaterToggleBtn" class="btn btn-secondary btn-sm" aria-pressed="false" title="Expand player stage (T)">
+        Theater
+      </button>
+      <button type="button" id="themeToggleBtn" class="icon-btn" aria-label="Switch color theme" title="Toggle Dark / Warm Paper theme">
+        <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+      </button>
+      <button type="button" id="helpModalBtn" class="icon-btn" aria-label="Backup, import, export and keyboard shortcuts" title="Backup &amp; Shortcuts (?)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="appShell" class="app-shell">
+    <aside id="sidebar" class="sidebar" aria-label="Playlists and favorite places">
+      <section class="sidebar-section">
+        <div class="sidebar-section-header">
+          <h2>My Study Playlists</h2>
+          <button type="button" id="newPlaylistBtn" class="btn btn-primary btn-xs">+ Playlist</button>
+        </div>
+        <div id="playlistList" class="playlist-list" role="list"></div>
+      </section>
+
+      <section class="sidebar-section">
+        <div class="sidebar-section-header">
+          <h2>My Favorite Places</h2>
+          <button type="button" id="newPlaceBtn" class="btn btn-secondary btn-xs">+ Place</button>
+        </div>
+        <p class="sidebar-hint">
+          Save your favorite study video spots, lecture channels, or local videos and attach them to any playlist.
+        </p>
+        <div id="favoritePlacesList" class="places-list" role="list"></div>
+      </section>
+    </aside>
+
+    <main id="mainContent" class="main-workspace" tabindex="-1">
+      <div class="workspace-grid">
+        <!-- Left / Stage Column -->
+        <div class="stage-column">
+          <section class="card player-card" aria-label="Video player stage">
+            <div class="stage-header">
+              <div class="stage-title-group">
+                <div class="stage-badges">
+                  <span id="stageSubjectBadge" class="badge badge-accent">Study Session</span>
+                  <span id="stageSourceBadge" class="badge badge-neutral">No video</span>
+                </div>
+                <h2 id="stageSessionTitle" class="stage-title">Select or add a study session</h2>
+              </div>
+              <div class="stage-header-actions">
+                <button type="button" id="saveSessionToPlacesBtn" class="btn btn-ghost btn-sm" title="Bookmark current video player to My Favorite Places">
+                  Save to Places
+                </button>
+                <button type="button" id="editActiveSessionBtn" class="btn btn-secondary btn-sm">
+                  Edit Session
+                </button>
+                <a id="openSourceExternalBtn" class="btn btn-ghost btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">
+                  Open Link
+                </a>
+              </div>
+            </div>
+
+            <div id="playerViewport" class="player-viewport">
+              <div id="playerEmptyState" class="player-empty-state">
+                <div class="empty-illustration" aria-hidden="true">
+                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <rect x="2" y="4" width="20" height="14" rx="2.5" />
+                    <polygon points="10 8.5 16 11.5 10 14.5 10 8.5" fill="currentColor" opacity="0.25" />
+                    <polygon points="10 8.5 16 11.5 10 14.5 10 8.5" />
+                    <line x1="8" y1="21" x2="16" y2="21" />
+                  </svg>
+                </div>
+                <h3>Your Favorite Place Video Player</h3>
+                <p>Add a study session with a YouTube, Vimeo, Twitch, custom embed URL, local MP4 file, or built-in study spot scene.</p>
+                <div class="empty-cta-row">
+                  <button type="button" id="emptyAddSessionBtn" class="btn btn-primary btn-sm">+ Add Study Session</button>
+                  <button type="button" id="emptyPickPlaceBtn" class="btn btn-secondary btn-sm">Add Favorite Place</button>
+                </div>
+              </div>
+
+              <video id="html5Video" class="stage-video hidden" playsinline preload="metadata"></video>
+              <div id="embedContainer" class="embed-container hidden"></div>
+              <canvas id="ambientCanvas" class="stage-canvas hidden" width="1280" height="720"></canvas>
+
+              <div id="ambientHud" class="ambient-hud hidden">
+                <div class="ambient-hud-left">
+                  <span id="ambientSceneBadge" class="ambient-pill">Rainy Midnight Cafe</span>
+                  <span id="ambientSubCaption" class="ambient-sub">Built-in Favorite Place</span>
+                </div>
+                <div class="ambient-hud-controls">
+                  <button type="button" id="ambientAudioBtn" class="btn btn-secondary btn-xs" aria-pressed="false">
+                    Ambient Rain: Off
+                  </button>
+                  <label class="sr-only" for="ambientVolumeSlider">Ambient audio volume</label>
+                  <input id="ambientVolumeSlider" type="range" min="0" max="1" step="0.05" value="0.35" class="mini-range" title="Ambient sound volume" />
+                </div>
+              </div>
+
+              <div id="playerErrorBanner" class="player-error-banner hidden" role="alert">
+                <div class="player-error-copy">
+                  <strong id="playerErrorTitle">Playback notice</strong>
+                  <span id="playerErrorDetail">This source could not be embedded here.</span>
+                </div>
+                <div class="player-error-actions">
+                  <a id="errorOpenExternalLink" class="btn btn-primary btn-xs hidden" href="#" target="_blank" rel="noopener noreferrer">Open in New Tab</a>
+                  <button type="button" id="errorUseAmbientBtn" class="btn btn-secondary btn-xs">Use Ambient Place</button>
+                  <button type="button" id="errorNextSessionBtn" class="btn btn-ghost btn-xs">Next Session</button>
+                </div>
+              </div>
+
+              <!-- Companion Favorite Place Mini-Player -->
+              <div id="companionPip" class="companion-pip hidden" aria-label="Companion favorite place player">
+                <div class="companion-pip-bar">
+                  <span id="companionTitle" class="companion-title">Companion Place</span>
+                  <div class="companion-pip-actions">
+                    <button type="button" id="companionSwapBtn" class="icon-btn icon-btn-xs" title="Play this place in main stage" aria-label="Promote companion place to main stage">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9" />
+                        <polyline points="9 21 3 21 3 15" />
+                        <line x1="21" y1="3" x2="14" y2="10" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                      </svg>
+                    </button>
+                    <button type="button" id="companionCloseBtn" class="icon-btn icon-btn-xs" title="Close companion player" aria-label="Close companion player">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <div id="companionViewport" class="companion-viewport"></div>
+              </div>
+            </div>
+
+            <!-- Custom HTML5 Video Controls (shown for direct URL & local files) -->
+            <div id="html5ControlsBar" class="html5-controls hidden" aria-label="Video playback controls">
+              <div class="seek-row">
+                <span id="vTimeLabel" class="time-mono">00:00 / 00:00</span>
+                <label class="sr-only" for="vSeekSlider">Seek video timeline</label>
+                <input id="vSeekSlider" type="range" min="0" max="1000" value="0" class="seek-slider" />
+              </div>
+              <div class="controls-row">
+                <div class="controls-left">
+                  <button type="button" id="vPlayPauseBtn" class="btn btn-secondary btn-xs">Play</button>
+                  <button type="button" id="vMuteBtn" class="btn btn-ghost btn-xs">Mute</button>
+                  <label class="sr-only" for="vVolumeSlider">Video volume</label>
+                  <input id="vVolumeSlider" type="range" min="0" max="1" step="0.05" value="0.85" class="mini-range" title="Volume" />
+                </div>
+                <div class="controls-right">
+                  <label class="inline-select-label" for="vSpeedSelect">Speed</label>
+                  <select id="vSpeedSelect" class="compact-select">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                  </select>
+                  <button type="button" id="vLoopBtn" class="btn btn-ghost btn-xs" aria-pressed="false" title="Loop current video">Loop</button>
+                  <div class="ab-group" title="Repeat a difficult section from A to B">
+                    <button type="button" id="vSetABtn" class="btn btn-ghost btn-xs">A</button>
+                    <button type="button" id="vSetBBtn" class="btn btn-ghost btn-xs">B</button>
+                    <button type="button" id="vClearABBtn" class="btn btn-ghost btn-xs hidden">Clear A-B</button>
+                    <span id="vAbStatus" class="ab-status"></span>
+                  </div>
+                  <button type="button" id="vPipBtn" class="btn btn-ghost btn-xs">PiP</button>
+                  <button type="button" id="vFullscreenBtn" class="btn btn-ghost btn-xs">Full</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Unified Playlist Transport & Study Session Timer Dock -->
+            <div class="transport-dock">
+              <div class="transport-controls" aria-label="Playlist playback controls">
+                <button type="button" id="prevSessionBtn" class="btn btn-secondary btn-sm" title="Previous session (J)">Prev</button>
+                <button type="button" id="playPauseStageBtn" class="btn btn-primary btn-sm" title="Play or pause session (Space / K)">Play Session</button>
+                <button type="button" id="nextSessionBtn" class="btn btn-secondary btn-sm" title="Next session (L)">Next</button>
+                <button type="button" id="autoAdvanceBtn" class="btn btn-ghost btn-sm" aria-pressed="true" title="Automatically advance to the next study session when video or timer finishes">
+                  Auto-Advance: On
+                </button>
+                <button type="button" id="loopPlaylistBtn" class="btn btn-ghost btn-sm" aria-pressed="false" title="Loop playlist from the beginning">
+                  Loop List: Off
+                </button>
+              </div>
+
+              <div class="timer-module" aria-label="Study session timer">
+                <div class="timer-readout-wrap">
+                  <span id="timerStateBadge" class="timer-state">Ready</span>
+                  <span id="timerDisplay" class="timer-display">25:00</span>
+                </div>
+                <div class="timer-buttons">
+                  <button type="button" id="timerStartPauseBtn" class="btn btn-accent btn-sm">Start Timer</button>
+                  <button type="button" id="timerResetBtn" class="btn btn-ghost btn-sm">Reset</button>
+                  <button type="button" id="timerExtendBtn" class="btn btn-ghost btn-sm">+5m</button>
+                </div>
+                <div class="timer-toggles">
+                  <label class="checkbox-inline" for="timerSyncCheckbox">
+                    <input type="checkbox" id="timerSyncCheckbox" checked />
+                    <span>Sync w/ play</span>
+                  </label>
+                  <label class="checkbox-inline" for="soundChimeCheckbox">
+                    <input type="checkbox" id="soundChimeCheckbox" checked />
+                    <span>Chime</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Active Session Study Notes & Micro-Tasks -->
+          <section class="card notes-card" aria-label="Session study notes and checklist">
+            <div class="section-header-row">
+              <div>
+                <h3>Session Study Notes &amp; Checklist</h3>
+                <p id="activeSessionNotesSummary" class="muted-sub">Capture key ideas, timestamps, and tasks for the active session.</p>
+              </div>
+              <span id="notesSavedBadge" class="saved-badge">Saved</span>
+            </div>
+
+            <div class="notes-grid">
+              <div class="checklist-pane">
+                <form id="microTaskForm" class="micro-task-form">
+                  <label class="sr-only" for="microTaskInput">Add a task for this study session</label>
+                  <input id="microTaskInput" type="text" class="text-input" placeholder="Add study task (e.g. Solve 5 problems)..." maxlength="140" />
+                  <button type="submit" id="addMicroTaskBtn" class="btn btn-secondary btn-sm">Add</button>
+                </form>
+                <ul id="microTaskList" class="micro-task-list"></ul>
+              </div>
+
+              <div class="notes-pane">
+                <label class="sr-only" for="sessionNotesInput">Session study notes</label>
+                <textarea id="sessionNotesInput" class="notes-textarea" rows="4" placeholder="Write study notes, key formulas, or video timestamps here..."></textarea>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right / Manual Playlist Queue Column -->
+        <section class="card queue-column" aria-label="Study session playlist queue">
+          <div class="queue-header">
+            <div class="queue-title-block">
+              <div class="queue-title-row">
+                <span id="playlistColorDot" class="playlist-color-dot" aria-hidden="true"></span>
+                <h2 id="activePlaylistHeading">Playlist Name</h2>
+              </div>
+              <p id="activePlaylistDesc" class="queue-desc"></p>
+              <div id="playlistMetaStats" class="queue-meta">0 sessions • 0 min total</div>
+            </div>
+
+            <div class="queue-toolbar">
+              <button type="button" id="addSessionBtn" class="btn btn-primary btn-sm">+ Add Session</button>
+              <button type="button" id="editPlaylistBtn" class="btn btn-secondary btn-xs">Edit</button>
+              <button type="button" id="duplicatePlaylistBtn" class="btn btn-ghost btn-xs">Duplicate</button>
+              <button type="button" id="deletePlaylistBtn" class="btn btn-ghost btn-xs danger-text">Delete</button>
+            </div>
+          </div>
+
+          <div id="pinnedPlaceBanner" class="pinned-place-banner">
+            <div class="pinned-place-info">
+              <span class="pinned-label">Pinned Favorite Place:</span>
+              <strong id="pinnedPlaceName">None</strong>
+            </div>
+            <div class="pinned-place-actions">
+              <button type="button" id="pinPlaceBtn" class="btn btn-secondary btn-xs">Choose Place</button>
+              <button type="button" id="playPinnedMainBtn" class="btn btn-ghost btn-xs hidden">Play</button>
+              <button type="button" id="clearPinnedPlaceBtn" class="btn btn-ghost btn-xs hidden">Unpin</button>
+            </div>
+          </div>
+
+          <div class="queue-filter-row">
+            <label class="sr-only" for="queueSearchInput">Filter sessions in playlist</label>
+            <input id="queueSearchInput" type="search" class="text-input text-input-sm" placeholder="Filter sessions by title or tag..." />
+            <button type="button" id="clearCompletedBtn" class="btn btn-ghost btn-xs" title="Reset checkmarks on completed sessions">Reset Checks</button>
+          </div>
+
+          <div id="sessionQueueList" class="session-queue-list" role="list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal: Create / Edit Playlist -->
+  <div id="playlistModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="playlistModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="playlistModalTitle">Create Study Playlist</h2>
+        <button type="button" class="icon-btn modal-close-btn" data-close-modal="playlistModal" aria-label="Close playlist modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <form id="playlistForm" class="modal-form">
+        <input type="hidden" id="playlistFormId" />
+        <div class="form-field">
+          <label for="playlistNameInput">Playlist Name</label>
+          <input id="playlistNameInput" type="text" class="text-input" required maxlength="80" placeholder="e.g. Finals Week — Algorithms &amp; Linear Algebra" />
+        </div>
+        <div class="form-field">
+          <label for="playlistDescInput">Description / Study Goal</label>
+          <textarea id="playlistDescInput" class="notes-textarea" rows="2" maxlength="220" placeholder="What are you focusing on in this playlist?"></textarea>
+        </div>
+        <div class="form-field">
+          <label for="playlistColorSelect">Accent Color</label>
+          <select id="playlistColorSelect" class="text-input">
+            <option value="#f5a623">Warm Amber</option>
+            <option value="#38bdf8">Sky Focus</option>
+            <option value="#34d399">Sage Mint</option>
+            <option value="#a78bfa">Soft Violet</option>
+            <option value="#fb7185">Warm Rose</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="playlistDefaultPlaceSelect">Pinned Favorite Place Video Player (Optional)</label>
+          <select id="playlistDefaultPlaceSelect" class="text-input"></select>
+          <span class="field-hint">Plays automatically when a session uses the playlist's default place, or in Companion Mode.</span>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="playlistModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Playlist</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Study Session -->
+  <div id="sessionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h2 id="sessionModalTitle">Add Study Session</h2>
+        <button type="button" class="icon-btn modal-close-btn" data-close-modal="sessionModal" aria-label="Close study session modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <form id="sessionForm" class="modal-form">
+        <input type="hidden" id="sessionFormId" />
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="sessionTitleInput">Session Title</label>
+            <input id="sessionTitleInput" type="text" class="text-input" required maxlength="100" placeholder="e.g. Dynamic Programming Practice" />
+          </div>
+          <div class="form-field">
+            <label for="sessionSubjectInput">Subject / Tag</label>
+            <input id="sessionSubjectInput" type="text" class="text-input" maxlength="40" placeholder="e.g. CS Algorithms" />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="sessionDurationInput">Duration (minutes)</label>
+          <div class="duration-input-row">
+            <input id="sessionDurationInput" type="number" class="text-input duration-number" min="1" max="360" value="25" required />
+            <div class="preset-chips" role="group" aria-label="Quick duration presets">
+              <button type="button" class="chip-btn" data-duration="15">15m</button>
+              <button type="button" class="chip-btn" data-duration="25">25m</button>
+              <button type="button" class="chip-btn" data-duration="45">45m</button>
+              <button type="button" class="chip-btn" data-duration="60">60m</button>
+              <button type="button" class="chip-btn" data-duration="90">90m</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <span class="field-label-text">Playing Feature (Video Player Source)</span>
+          <div class="source-tabs" role="tablist" aria-label="Video source mode">
+            <button type="button" class="source-tab active" data-session-tab="favorite" role="tab" aria-selected="true">Favorite Place</button>
+            <button type="button" class="source-tab" data-session-tab="url" role="tab" aria-selected="false">Paste URL / Embed</button>
+            <button type="button" class="source-tab" data-session-tab="local" role="tab" aria-selected="false">Local Video File</button>
+            <button type="button" class="source-tab" data-session-tab="default" role="tab" aria-selected="false">Playlist Place</button>
+          </div>
+
+          <div id="sessionTabFavorite" class="source-panel">
+            <label for="sessionFavoriteSelect">Choose from My Favorite Places</label>
+            <select id="sessionFavoriteSelect" class="text-input"></select>
+          </div>
+
+          <div id="sessionTabUrl" class="source-panel hidden">
+            <label for="sessionUrlInput">Video Link or &lt;iframe&gt; Embed Code</label>
+            <input id="sessionUrlInput" type="text" class="text-input" placeholder="Paste YouTube, Vimeo, Twitch, Google Drive, MP4 URL, or <iframe> snippet..." />
+            <div id="urlDetectPreview" class="detect-preview">Supports YouTube videos/playlists, Vimeo, Twitch, direct .mp4/.webm URLs, and embed codes.</div>
+            <label class="checkbox-inline" for="saveUrlAsPlaceCheckbox">
+              <input type="checkbox" id="saveUrlAsPlaceCheckbox" />
+              <span>Also bookmark this video player to My Favorite Places</span>
+            </label>
+            <div id="newPlaceNameFromSessionWrap" class="form-field hidden">
+              <label for="newPlaceNameFromSession">Favorite Place Name</label>
+              <input id="newPlaceNameFromSession" type="text" class="text-input" maxlength="60" placeholder="e.g. My Cozy Study Cafe" />
+            </div>
+          </div>
+
+          <div id="sessionTabLocal" class="source-panel hidden">
+            <label for="localVideoInput">Pick a Local Video File (.mp4, .webm, .ogg, .mov)</label>
+            <input id="localVideoInput" type="file" accept="video/*,audio/*" class="file-input" />
+            <div id="localVideoFileStatus" class="detect-preview">No file selected yet.</div>
+          </div>
+
+          <div id="sessionTabDefault" class="source-panel hidden">
+            <p class="field-hint">This session will play your playlist's pinned Favorite Place video player (or the built-in study studio if none is pinned).</p>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="sessionModalNotesInput">Initial Notes / Focus Objective (Optional)</label>
+          <textarea id="sessionModalNotesInput" class="notes-textarea" rows="2" placeholder="What do you want to finish during this session?"></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="sessionModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Favorite Place Video Player -->
+  <div id="placeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="placeModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="placeModalTitle">Add Favorite Place Video Player</h2>
+        <button type="button" class="icon-btn modal-close-btn" data-close-modal="placeModal" aria-label="Close favorite place modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <form id="placeForm" class="modal-form">
+        <input type="hidden" id="placeFormId" />
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="placeNameInput">Place / Player Name</label>
+            <input id="placeNameInput" type="text" class="text-input" required maxlength="60" placeholder="e.g. Rainy Tokyo Cafe" />
+          </div>
+          <div class="form-field">
+            <label for="placeCategorySelect">Vibe / Category</label>
+            <select id="placeCategorySelect" class="text-input">
+              <option value="Study Spot">Study Spot</option>
+              <option value="Lecture / Course">Lecture / Course</option>
+              <option value="Ambient / Lofi">Ambient / Lofi</option>
+              <option value="Custom Player">Custom Player</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <span class="field-label-text">Video Player Source</span>
+          <div class="source-tabs" role="tablist" aria-label="Favorite place source type">
+            <button type="button" class="source-tab active" data-place-tab="url" role="tab" aria-selected="true">URL / Embed</button>
+            <button type="button" class="source-tab" data-place-tab="local" role="tab" aria-selected="false">Local File</button>
+            <button type="button" class="source-tab" data-place-tab="ambient" role="tab" aria-selected="false">Built-in Scene</button>
+          </div>
+
+          <div id="placeTabUrl" class="source-panel">
+            <label for="placeUrlInput">Video Link or &lt;iframe&gt; Embed Snippet</label>
+            <input id="placeUrlInput" type="text" class="text-input" placeholder="https://www.youtube.com/watch?v=... or .mp4 or <iframe>" />
+            <div id="placeUrlPreview" class="detect-preview">Paste any YouTube, Vimeo, Twitch, Drive, MP4 URL, or iframe embed.</div>
+          </div>
+
+          <div id="placeTabLocal" class="source-panel hidden">
+            <label for="placeLocalInput">Select Local Video File</label>
+            <input id="placeLocalInput" type="file" accept="video/*,audio/*" class="file-input" />
+            <div id="placeLocalFileStatus" class="detect-preview">No file chosen.</div>
+          </div>
+
+          <div id="placeTabAmbient" class="source-panel hidden">
+            <label for="placeAmbientSelect">Built-in Study Spot Visual</label>
+            <select id="placeAmbientSelect" class="text-input">
+              <option value="rainy-cafe">Rainy Midnight Cafe</option>
+              <option value="fireplace">Warm Fireplace Study</option>
+              <option value="kyoto-twilight">Kyoto Twilight Window</option>
+              <option value="focus-aura">Minimal Focus Aura</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="placeModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Favorite Place</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Pin Favorite Place to Active Playlist -->
+  <div id="pinPlaceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pinPlaceModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="pinPlaceModalTitle">Pin Favorite Place to Playlist</h2>
+        <button type="button" class="icon-btn modal-close-btn" data-close-modal="pinPlaceModal" aria-label="Close pin place modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-form">
+        <p class="muted-sub">Choose a Favorite Place video player to serve as this playlist's pinned Companion / Default study spot.</p>
+        <div id="pinPlacePickerList" class="pin-picker-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Backup, Import/Export & Keyboard Shortcuts -->
+  <div id="toolsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="toolsModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="toolsModalTitle">Backup, Reset &amp; Keyboard Shortcuts</h2>
+        <button type="button" class="icon-btn modal-close-btn" data-close-modal="toolsModal" aria-label="Close backup and shortcuts modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-form">
+        <div class="tools-section">
+          <h3>Playlist &amp; Favorite Places Backup</h3>
+          <div class="tools-btn-row">
+            <button type="button" id="exportDataBtn" class="btn btn-secondary btn-sm">Export JSON Backup</button>
+            <label class="btn btn-secondary btn-sm file-btn-label" for="importDataInput">
+              Import JSON
+              <input id="importDataInput" type="file" accept="application/json,.json" class="sr-only" />
+            </label>
+          </div>
+          <div class="tools-btn-row">
+            <button type="button" id="resetSamplesBtn" class="btn btn-ghost btn-sm">Restore Sample Playlists</button>
+            <button type="button" id="clearAllDataBtn" class="btn btn-ghost btn-sm danger-text">Start Empty Workspace</button>
+          </div>
+        </div>
+
+        <div class="tools-section">
+          <h3>Keyboard Shortcuts</h3>
+          <ul class="shortcuts-list">
+            <li><kbd>Space</kbd> or <kbd>K</kbd> <span>Play / Pause active session</span></li>
+            <li><kbd>J</kbd> / <kbd>L</kbd> <span>Previous / Next study session</span></li>
+            <li><kbd>T</kbd> <span>Toggle Theater Mode</span></li>
+            <li><kbd>?</kbd> <span>Open this Shortcuts &amp; Backup panel</span></li>
+            <li><kbd>Esc</kbd> <span>Close active dialog</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h2 id="confirmModalTitle">Confirm Action</h2>
+        <button type="button" class="icon-btn modal-close-btn" data-close-modal="confirmModal" aria-label="Close confirmation dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-form">
+        <p id="confirmModalMessage" class="confirm-message"></p>
+        <div class="modal-footer">
+          <button type="button" id="confirmCancelBtn" class="btn btn-ghost" data-close-modal="confirmModal">Cancel</button>
+          <button type="button" id="confirmProceedBtn" class="btn btn-danger">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/videoParser.js"></script>
+  <script defer src="js/ambientEngine.js"></script>
+  <script defer src="js/timer.js"></script>
+  <script defer src="js/playerController.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
